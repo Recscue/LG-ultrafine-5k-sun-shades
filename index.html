@@ -142,6 +142,11 @@ new GLTFLoader().load('assembly.glb?v=' + Date.now(), gltf => {
   scene.add(gltf.scene);
   const q = new URLSearchParams(location.search);
   go(q.get('view') || 'front');
+  // custom camera for inspection shots: ?eye=x,y,z&tgt=x,y,z in the model's own frame
+  if (q.get('eye') && q.get('tgt')) {
+    const e = q.get('eye').split(',').map(Number), t = q.get('tgt').split(',').map(Number);
+    camera.position.copy(T(...e)); controls.target.copy(T(...t)); controls.update();
+  }
   if (q.get('nomon')) document.getElementById('monitors').click();
   if (q.get('shot')) document.querySelectorAll('#bar,#note').forEach(e => e.style.display = 'none');
 });

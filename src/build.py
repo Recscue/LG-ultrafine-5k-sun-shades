@@ -141,7 +141,8 @@ def saddle_profile(fin_height=None):
                        (Y_IN_B + REAR_LIP * t, -REAR_LIP)]),
         ccw([(Y_IN_B + REAR_LIP * t, -REAR_LIP), (Y_IN_B + (REAR_LIP - 4) * t, -REAR_LIP + 4),
                        (Y_IN_B + (REAR_LIP - 2) * t - GRIP_NUB, -REAR_LIP + 2)]),
-        ccw([(FIN_F, WALL), (FIN_F - GUSSET, WALL), (FIN_F, WALL + GUSSET)]),
+        # reaches 0.5 mm into the fin so the two fuse instead of touching face to face
+        ccw([(FIN_F - GUSSET, WALL), (FIN_F + 0.5, WALL), (FIN_F + 0.5, WALL + GUSSET + 0.5)]),
     ]
     if fin_height is not None:
         parts.append(rect(FIN_F, FIN_B, WALL - 0.01, fin_height))
@@ -254,80 +255,90 @@ def _poly_region(left, right, clear):
     return m
 
 
-def seam_plus(front, c):
-    """Region owned by the +X piece at one seam, with clearance c taken off it. The +X piece
-    prints standing on this seam, so every part of its end either sits on the bed (at
-    xc = xa - BACK_BELOW) or rises from it at 45 deg or steeper.
-      Tail zone:  front layer on the dovetail line, back layer straight at xc. Each piece
-                  holds part of the back, so every socket roof in the front layer has the
-                  same piece's back wall right behind it.
-      Clip (Z<0): both layers straight at xc, below the monitor's top edge.
-      Above the clip and along the top rim: one cut through the whole thickness, leaning
-                  45 deg (a scarf). Light can't pass a leaning cut, and the +X piece's end
-                  is a 45 deg slope that starts on the bed at the back face."""
+def seam_minus(front, flat_below=None):
+    """Region owned by the -X piece at one seam, before clearance. The +X piece prints
+    standing on this seam, so every face of its end must sit on the bed or rise from it at
+    45 degrees, and the -X piece must still slide on from the front (along +Y).
+      Back layer (Y >= ys): cut straight at xa. It is the +X piece's footing on the bed,
+        for the seam's whole height, so every socket has a wall right behind it.
+      Front layer (Y < ys): the dovetail, swept up 45 degrees through the layer's depth.
+        At depth u = ys - y the -X piece reaches u higher: its body edge sits at xa + u
+        and its tail tips at xb + u, while the dovetail flanks stay put. So the +X piece's
+        tail tips, socket roofs, clip plate, front lip and top rim all rise from the back
+        wall at 45 deg (nothing hangs over air, no free-standing lip), the shift blocks
+        every straight line of sight through the seam, and because the -X region only
+        grows as Y decreases it still slides on from the front.
+    flat_below: below this Z both layers cut straight at xa (the outer seam's clip, where
+    the side extension has no clip to mate with)."""
     xa = front[0][0]
-    start, z_end = front[1][1], front[-3][1]   # z_end: top of the last -X tail
-    xc = xa - BACK_BELOW
-    ys, big = FIN_MID, 5000.0
-    f2 = ccw(front + [(big, 2000.0), (big, -2000.0)])
-    if c:
-        f2 = f2.offset(-c, JoinType.Miter)
-    tail_f = xz_extrude(f2) ^ box(-big, big, -300, ys, start, z_end)
-    # back layer: rises at 45 deg from the bed toward the back face instead of starting
-    # on a straight line. A straight line has to sit apart from the front cut (or light
-    # passes), and that step left the front layer floating over the bed. The 45 deg rise
-    # prints as an ordinary chamfer and still blocks every straight path through.
-    # The back layer has to start below the front layer, or light passes along the cut,
-    # and it can't lean over the front layer, or the pieces can't slide together. So the
-    # front layer meets the back with a 45 deg chamfer instead of a step: nothing of this
-    # piece floats over the bed, and the -X piece is always in front of it.
-    tail_b = box(xc + c, big, ys, 300, start, z_end)
-    r2 = c * math.sqrt(2)
-    tail_w = ccw([(xc + r2, ys + 0.01), (xa + r2, ys - BACK_BELOW), (xa + r2 + 0.01, ys - BACK_BELOW),
-                  (xa + r2 + 0.01, ys + 0.01)]).extrude(z_end - start).translate([0, 0, start])
-    clip = box(xc + c, big, -300, 300, -big, 0.0)
+    ys, big, U = FIN_MID, 5000.0, 300.0
+    back = box(-big, xa, ys, 300, -big, big)
+    shear = [[1, -1, 0, ys], [0, 1, 0, 0], [0, 0, 1, 0]]
+    body = xz_extrude(rect(-big, xa, -2000.0, 2000.0), ys - U, ys).transform(shear)
+    L = back + body
+    pts = front[2:-2]       # the -X tails, four points each: (xa,lo) (xb,a_lo) (xb,a_hi) (xa,hi)
+    for k in range(0, len(pts) - 3, 4):
+        quad = pts[k:k + 4]
+        verts = []
+        for (vx, vz) in [(quad[0][0] - 1.0, quad[0][1])] + quad + [(quad[3][0] - 1.0, quad[3][1])]:
+            for (wx, wy) in ((0.0, 0.0), (0.0, -U), (U, -U)):
+                verts.append([vx + wx, ys + wy, vz])
+        L = L + Manifold.hull_points(verts)
+    if flat_below is not None:
+        # the two parts overlap by 0.01 mm so they fuse instead of merely touching
+        L = (L ^ box(-big, big, -300, 300, flat_below - 0.01, big)) + box(-big, xa, -300, 300, -big, flat_below)
+    else:
+        # The front lip (Y < 0, below the clip plate) also rises toward its free edge, so its
+        # lowest corner grows out of the plate at 45 deg instead of starting as a 6 mm ledge.
+        lip = box(-big, xa, ys - U, 0.0, -big, 0.0).transform([[1, -1, -1, ys], [0, 1, 0, 0], [0, 0, 1, 0]])
+        L = L + lip
+    return L
 
-    def scarf(ymax, z0, z1):
-        x0 = xc + c * math.sqrt(2)
-        cs = ccw([(x0 + ymax + 300, -300.0), (big, -300.0), (big, 300.0), (x0, 300.0), (x0, ymax)])
-        return cs.extrude(z1 - z0).translate([0, 0, z0])
 
-    return (tail_f + tail_b + tail_w + clip + scarf(Y_OUT_B, 0.0, start)
-            # top zone: the scarf starts at the fin's own back face, and only the 3 mm rim
-            # band along the top edge, where the back rib is, starts at the rib's back face.
-            # A scarf sized for the rib across the whole top zone left the fin starting
-            # 10 mm up with nothing under it.
-            + scarf(FIN_B, z_end, HEIGHT - 3.05) + scarf(FIN_B + BACK_RIB, HEIGHT - 3.05, 2000.0))
+def _dilate_dirs():
+    """Unit directions to grow the -X region along: its own face normals (back face, layer
+    interface, swept faces, both dovetail flanks, the swept tails' sides) plus the 26 grid
+    directions, so every face gets exactly the clearance and corners nearly so."""
+    import itertools
+    dirs = [(1, 0, 0), (0, 1, 0), (1, 1, 0), (-0.5, 0, 0.866), (-0.5, 0, -0.866), (0, 0, 1), (0, 0, -1)]
+    dirs += [d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)]
+    # plus an even spread over the sphere, so convex corners get close to the full clearance
+    N = 160
+    for k in range(N):
+        zz = 1 - 2 * (k + 0.5) / N
+        r = math.sqrt(1 - zz * zz)
+        a = k * math.pi * (3 - math.sqrt(5))
+        dirs.append((r * math.cos(a), r * math.sin(a), zz))
+    out, seen = [], set()
+    for d in dirs:
+        n = math.sqrt(sum(v * v for v in d))
+        u = tuple(v / n for v in d)
+        key = tuple(round(v, 4) for v in u)
+        if key not in seen:          # a repeated direction unions a solid with its own copy,
+            seen.add(key)            # which leaves coincident faces and broken edges
+            out.append(u)
+    return out
+
+
+def _flat_below(front):
+    return WALL if abs(front[0][0] - SEAMS[0]) < 1e-6 else None
 
 
 def region(left, right):
-    """Piece region between two seams. The +X piece of each seam takes the whole
-    clearance: the offsets in seam_plus cover the dovetail flanks and the scarf, and the
-    -X piece's region shifted by the clearance covers the steps between zones (in Z) and
-    the gap between the -X piece's front layer and the +X piece's back layer (in Y)."""
+    """Piece region between two seams. The -X piece of each seam keeps the nominal cut; the
+    +X piece is what's left after the -X region grows by JOINT_CLEAR, so every mating face,
+    flank, tail tip and socket roof has exactly the clearance the file name says."""
     allm = box(-5000, 5000, -300, 300, -5000, 5000)
     m = allm
     if left is not None:
         c = JOINT_CLEAR
-        L0 = allm - seam_plus(left, 0.0)
-        R = seam_plus(left, c) - L0.translate([0, 0, c]) - L0.translate([0, 0, -c])
-        # back layer behind the -X piece's front layer: clear it in Y, edges included
-        back = box(-5000, 5000, FIN_MID, 300, -5000, 5000)
-        front = box(-5000, 5000, -300, FIN_MID, -5000, 5000)
-        for dx in (-c, 0.0, c):
-            for dz in (-c, 0.0, c):
-                R = R - L0.translate([dx, LAP_CLEAR, dz])
-        # where a zone step meets the leaning scarf, clear the corner along the scarf's normal
-        k = c / math.sqrt(2)
-        bands = None
-        for z0 in (0.0, left[1][1], left[-3][1]):
-            b = box(-5000, 5000, -300, 300, z0 - 2 * c, z0 + 2 * c)
-            bands = b if bands is None else bands + b
-        for dz in (-c, c):
-            R = R - (L0.translate([k, k, dz]) ^ bands)
-        m = m ^ R
+        L = seam_minus(left, _flat_below(left))
+        G = L
+        for d in _dilate_dirs():
+            G = G + L.translate([c * d[0], c * d[1], c * d[2]])
+        m = m - G
     if right is not None:
-        m = m - seam_plus(right, 0.0)
+        m = m ^ seam_minus(right, _flat_below(right))
     return m
 
 
@@ -430,8 +441,16 @@ def relief(lat):
     tm = trimesh.Trimesh(V, np.array(F), process=True)
     trimesh.repair.fix_normals(tm)
     assert tm.is_watertight, "relief mesh not watertight"
-    zone = xz_extrude(rect(*r1[:2], *r1[2:]) + rect(*r2[:2], *r2[2:]))
-    return to_manifold(tm) ^ zone
+    # each zone is a frustum: full size at the fin face, inset 45 deg toward the viewer, so
+    # the relief meets the zone edge with a chamfer instead of a step hanging over air
+    def frustum(r):
+        x0, x1, z0, z1 = r
+        d = TEX_MAX + 1.0
+        pts = [[x, FIN_F + 2.0, z] for x in (x0, x1) for z in (z0, z1)]
+        pts += [[x, FIN_F, z] for x in (x0, x1) for z in (z0, z1)]
+        pts += [[x, FIN_F - d, z] for x in (x0 + d, x1 - d) for z in (z0 + d, z1 - d)]
+        return Manifold.hull_points(pts)
+    return to_manifold(tm) ^ (frustum(r1) + frustum(r2))
 
 
 # --------------------------------------------------------------------------------------
@@ -449,8 +468,8 @@ def spine(panel, parity):
     # teardrop: circle at the axis blending into the fin at 45 deg
     tip = KNUCKLE_R * math.sqrt(2)
     drop = (CrossSection.circle(KNUCKLE_R, SEG)
-            + CrossSection([[(-KNUCKLE_R / math.sqrt(2), -KNUCKLE_R / math.sqrt(2)), (-tip, 0),
-                             (-KNUCKLE_R / math.sqrt(2), KNUCKLE_R / math.sqrt(2))]])
+            + ccw([(-KNUCKLE_R / math.sqrt(2), -KNUCKLE_R / math.sqrt(2)), (-tip, 0),
+                   (-KNUCKLE_R / math.sqrt(2), KNUCKLE_R / math.sqrt(2))])
             + rect(-tip - 6, -tip + 0.5, -FIN_T / 2, FIN_T / 2)).translate([AXIS_X, FIN_MID])
     for i, (za, zb) in enumerate(knuckle_bands()):
         if i % 2 == parity:
@@ -462,7 +481,12 @@ def spine(panel, parity):
     # nothing of this side above/below the spine reaches the axis
     panel = panel - box(AXIS_X - r_off, AXIS_X + 50, -100, 100, -100, z_all0 - KNUCKLE_GAP)
     panel = panel - box(AXIS_X - r_off, AXIS_X + 50, -100, 100, z_all1 + KNUCKLE_GAP, 400)
-    hole = CrossSection.circle(PIN_HOLE_D / 2, 24).translate([AXIS_X, FIN_MID]).extrude(400).translate([0, 0, -100])
+    # teardrop pin hole (pointed toward +X, which is up when the inner piece prints), so its
+    # roof is two 45 deg faces instead of a flat bridge
+    r = PIN_HOLE_D / 2
+    hole2d = CrossSection.circle(r, 24) + ccw([(r / math.sqrt(2), -r / math.sqrt(2)), (r * math.sqrt(2), 0.0),
+                                               (r / math.sqrt(2), r / math.sqrt(2))])
+    hole = hole2d.translate([AXIS_X, FIN_MID]).extrude(400).translate([0, 0, -100])
     return panel - hole
 
 
@@ -471,7 +495,7 @@ def spine(panel, parity):
 # --------------------------------------------------------------------------------------
 def panel(parity):
     saddle_end = MONITOR_W - INNER_SADDLE_STOP
-    body = yz_extrude(saddle_profile(), -BACK_BELOW, saddle_end)
+    body = yz_extrude(saddle_profile(), 0.0, saddle_end)
     fin = box(-EXT_OVER, AXIS_X, FIN_F, FIN_B, WALL - 0.5, HEIGHT)
     ext_low = box(-EXT_OVER, -1.0, FIN_F, FIN_B, -EXT_DROP, WALL)
     # One continuous rim: the front lip runs along the top, around the rounded corner and
@@ -662,12 +686,26 @@ def rail_profile(grow=0.0):
     8 mm at the tip, 45 deg flanks, so it prints unsupported upside down and the shelf's
     slot prints unsupported upright."""
     y0, y1 = Y_OUT_F + 0.02, Y_OUT_F - RAIL_D
-    cs = ccw([(y0, -3.5), (y0, -0.5), (y1, 2.0), (y1, -FRONT_LIP)])
+    # Lower flank undercut (the shelf hooks under it, so it can't lift or pull away); upper
+    # flank slopes down toward the tip, so the shelf's slot roof grows out from the slot's
+    # back at 45 deg when the shelf prints upright. The tip stops 1.5 mm above the lip's
+    # bottom, so the shelf keeps a solid band under its slot.
+    cs = ccw([(y0, -2.0), (y0, 2.0), (y1, -0.5), (y1, -4.5)])
     return cs.offset(grow, JoinType.Miter) if grow else cs
 
 
 def shelf_rail():
-    return yz_extrude(rail_profile(), RAIL_X0, RAIL_X1)
+    """The rail's lower end (it faces the bed when the inner piece prints) tapers at 45 deg
+    from the clip face, so it isn't a flat 2.5 mm ledge hanging off the panel."""
+    return yz_extrude(rail_profile(), RAIL_X0, RAIL_X1) - rail_taper(RAIL_X0)
+
+
+def rail_taper(x0):
+    """Wedge below the 45 deg plane x - x0 = Y_OUT_F - y: what the rail's end gives up."""
+    yo = Y_OUT_F
+    cs = ccw([(x0 - 3.0, yo + 1.0), (x0 - 1.0, yo + 1.0), (x0 + RAIL_D + 2.0, yo - RAIL_D - 2.0),
+              (x0 - 3.0, yo - RAIL_D - 2.0)])
+    return cs.extrude(100.0).translate([0, 0, -50.0])
 
 
 def webcam_shelf():
@@ -681,7 +719,10 @@ def webcam_shelf():
                           (FIN_F - c, WALL + 1.5 * c + (FIN_F - c - Y_OUT_F)),
                           (FIN_F - c, 500), (Y_OUT_F - 1, 500)]), -5000, 5000)
     shelf = S ^ (front + top)
-    shelf = shelf - yz_extrude(rail_profile(c), RAIL_X0 - c, 5000)
+    # the slot's closed end follows the rail's 45 deg tapered end, one clearance away, so
+    # the taper is the end stop that sets the camera's position along the rail
+    slot = yz_extrude(rail_profile(c), RAIL_X0 - 3 * c, 5000) - rail_taper(RAIL_X0 - c * math.sqrt(2))
+    shelf = shelf - slot
     knuckles = CrossSection.circle(KNUCKLE_R + KNUCKLE_CLEAR + 0.3, SEG).translate(
         [AXIS_X, FIN_MID]).extrude(400).translate([0, 0, -100])
     return shelf - knuckles
@@ -733,17 +774,21 @@ def camera_shelf():
     under = CrossSection([[(xc, zb - 1), (xc + 400, zb - 1), (xc + 400, zb - 1 + 400)]]
                          ).extrude(800).rotate([90, 0, 0]).translate([0, 400, 0])
     slab = tilt_about_pivot(box(-5000, 5000, -5000, 5000, z0, ztop), z0)
-    solid = (solid - under) + (solid ^ slab)
+    solid = solid - under     # the 45 deg underside runs right up to the top face
     hole = CrossSection.circle(HOLE_D / 2, 48).translate([cx, cy])
     hole_cyl = tilt_about_pivot(hole.extrude(80).translate([0, 0, ztop - 60]), z0)
     # Screw-head pocket from below, with a 45 deg conical roof instead of a flat one so
     # the shelf prints upright with no support inside the pocket. The head bears on the
     # cone about 4.5 mm below the top face.
-    hc = SCREW_HEAD_R - HOLE_D / 2
-    zc = ztop - SCREW_SEAT - hc
-    roof = Manifold.cylinder(hc + 0.01, SCREW_HEAD_R, HOLE_D / 2, 64).translate([cx, cy, zc - 0.01])
+    # Screw-head pocket from below with a conical roof. The cone is 65 deg from the screw's
+    # plane, so with the shelf tilted 20 deg its flattest side is still 45 deg when the shelf
+    # prints upright. A 14 mm head bears on the cone 4.5 mm below the top face.
+    steep = math.tan(math.radians(65))
+    zc = ztop - 4.5 - (SCREW_HEAD_R - 7.0) * steep
+    hc = (SCREW_HEAD_R - HOLE_D / 2) * steep
+    roof = Manifold.cylinder(hc, SCREW_HEAD_R, HOLE_D / 2, 64).translate([cx, cy, zc])
     pocket = tilt_about_pivot(
-        CrossSection.circle(SCREW_HEAD_R, 64).translate([cx, cy]).extrude(80).translate([0, 0, zc - 80])
+        CrossSection.circle(SCREW_HEAD_R, 64).translate([cx, cy]).extrude(80).translate([0, 0, zc - 80 + 0.01])
         + roof, z0)
     return solid - hole_cyl - pocket
 
@@ -770,8 +815,11 @@ def pieces(parity):
     out = {n: p ^ region(a, b) for n, (a, b) in zip(names, bounds)}
     # the side extension doesn't sit on the monitor: the scarf above the clip must not
     # hand it a sliver of the clip's top plate (in front of the fin)
-    out["extension"] = out["extension"] - (yz_extrude(saddle_profile(), -BACK_BELOW - 0.01, 80.0)
-                                           ^ box(-5000, 5000, -300, FIN_F, -5000, 5000))
+    out["extension"] = (out["extension"] - (yz_extrude(saddle_profile(), -0.01, 80.0)
+                                            ^ box(-5000, 5000, -300, FIN_F, -5000, 5000))
+                        # below the clip plate the extension stops 1 mm short of the monitor;
+                        # drop the zero-thickness skin it would otherwise share with the clip
+                        - box(-0.5, 5000, -300, 300, -5000, WALL - 0.5))
     # The side extension stays one piece (330 mm tall). It prints lying on its flat outer
     # edge, diagonally across the bed, so it needs no horizontal seam: a seam there would put
     # dovetail tails sideways on the bed, and a sideways tail always starts in mid-air.
@@ -807,7 +855,7 @@ def to_print(m, flip):
 
 
 def export(m, name):
-    tm = to_trimesh(m)
+    tm = to_trimesh(m.simplify(0.002))
     assert tm.is_watertight, f"{name} not watertight"
     tm.export(os.path.join(OUT, name))
     size = tm.bounds[1] - tm.bounds[0]
@@ -832,21 +880,9 @@ def main():
     for side, parts in (("left", left), ("right", right)):
         for n, m in parts.items():
             name = f"{side}_{n}.stl"
-            if n == "webcam-shelf":
-                # prints upside down, on its tilted top face (the face the camera sits on):
-                # upright, the thin corner of the plate past the 45 deg underside would
-                # hang over nothing
-                R = tilt_matrix(WALL + SHELF_LIFT)
-                nrm = np.array(R)[:, :3] @ np.array([0.0, 0.0, 1.0])
-                ax = np.cross(nrm, [0.0, 0.0, -1.0])
-                ang = math.degrees(math.acos(max(-1.0, min(1.0, -nrm[2]))))
-                tm = to_trimesh(m)
-                tm.apply_transform(trimesh.transformations.rotation_matrix(
-                    math.radians(ang), ax / np.linalg.norm(ax)))
-                tm.apply_translation(-np.array([(tm.bounds[0][0] + tm.bounds[1][0]) / 2,
-                                                (tm.bounds[0][1] + tm.bounds[1][1]) / 2,
-                                                tm.bounds[0][2]]))
-                mm = to_manifold(tm)
+            if n == "webcam-shelf":      # prints the right way up, on its flat bottom
+                b = m.bounding_box()
+                mm = m.translate([-(b[0] + b[3]) / 2, -(b[1] + b[4]) / 2, -b[2]])
             else:
                 mm = to_print(m, flips[side][n])
             report.append((name, *export(mm, name)))

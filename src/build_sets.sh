@@ -37,5 +37,8 @@ for old, new in names.items():
 print("named files:", len(names))
 EOF
   rm -rf "$dir/raw"
+  # Bambu's default auto-support test plus a layer-by-layer scan; only the side extensions'
+  # rounded corners, where they meet the bed, are expected here
+  $PY check_print.py "$dir"/*.stl 2>&1 | grep -v "^     \|OK$\|Warning\|backends.update"
 done
 unset FIT OUT_DIR

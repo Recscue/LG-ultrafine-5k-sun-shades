@@ -33,7 +33,10 @@ right_v = parts["middle-camera"] ^ vb
 for i in range(n):
     xc = xa - 8 + 0 * i
     zc = 56 + i * 4
-    right_v = right_v - B.box(xa + B.ROW_H + B.LAP + 10.5, xa + B.ROW_H + B.LAP + 13, -100, 100, zc - 1, zc + 1)
+    # V-shaped notches (45 deg faces), so they print cleanly in any orientation
+    ex = xa + B.ROW_H + B.LAP + 12
+    v = B.ccw([(ex + 1.0, zc - 1.5), (ex - 1.5, zc), (ex + 1.0, zc + 1.5)])
+    right_v = right_v - B.xz_extrude(v)
 
 out = os.path.join(HERE, "out", "coupons")
 os.makedirs(out, exist_ok=True)
