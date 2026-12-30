@@ -514,8 +514,6 @@ def panel(parity):
     lat = Lattice(-EXT_OVER - 10, AXIS_X + 10, -EXT_DROP - 10, HEIGHT + 10)
     p = p + relief(lat)
     p = p ^ xz_extrude(sil)
-    if parity == 0:
-        p = p + shelf_rail()
     # camera notch in the front lip, centred on the monitor
     cx = MONITOR_W / 2
     # Both ends slope 45 deg (wider at the lip's free edge), so where the lip resumes it
@@ -775,23 +773,167 @@ def camera_shelf():
                          ).extrude(800).rotate([90, 0, 0]).translate([0, 400, 0])
     slab = tilt_about_pivot(box(-5000, 5000, -5000, 5000, z0, ztop), z0)
     solid = solid - under     # the 45 deg underside runs right up to the top face
-    hole = CrossSection.circle(HOLE_D / 2, 48).translate([cx, cy])
+    solid = solid + shelf_braces(plan, ztop, z0)
+    # The shelf is part of the left inner piece, which prints standing with +X up, so the
+    # screw hole and the head pocket run sideways through the print. Both are teardrops
+    # pointing +X: their roofs rise at 45 deg instead of bridging a flat arc.
+    hole = teardrop(cx, cy, HOLE_D / 2)
     hole_cyl = tilt_about_pivot(hole.extrude(80).translate([0, 0, ztop - 60]), z0)
-    # Screw-head pocket from below, with a 45 deg conical roof instead of a flat one so
-    # the shelf prints upright with no support inside the pocket. The head bears on the
-    # cone about 4.5 mm below the top face.
-    # Screw-head pocket from below with a conical roof. The cone is 65 deg from the screw's
-    # plane, so with the shelf tilted 20 deg its flattest side is still 45 deg when the shelf
-    # prints upright. A 14 mm head bears on the cone 4.5 mm below the top face.
-    steep = math.tan(math.radians(65))
-    zc = ztop - 4.5 - (SCREW_HEAD_R - 7.0) * steep
-    hc = (SCREW_HEAD_R - HOLE_D / 2) * steep
-    roof = Manifold.cylinder(hc, SCREW_HEAD_R, HOLE_D / 2, 64).translate([cx, cy, zc])
+    zc = ztop - 4.5            # a 14 mm head bears on the pocket's flat roof here
     pocket = tilt_about_pivot(
-        CrossSection.circle(SCREW_HEAD_R, 64).translate([cx, cy]).extrude(80).translate([0, 0, zc - 80 + 0.01])
-        + roof, z0)
+        teardrop(cx, cy, SCREW_HEAD_R).extrude(80).translate([0, 0, zc - 80]), z0)
     return solid - hole_cyl - pocket
 
+
+
+APRON_Z = -18.0        # apron and braces reach this far down the left monitor's top bezel (21 mm)
+BRACE_W = 2.4          # brace web thickness
+BRACE_PITCH = 12.0     # brace spacing along X
+TOP_BRACE_X1 = 543.0   # the block above the shelf stops here, left of the webcam body
+TOP_BRACE_H = 28.0     # and rises this far above the shelf top at the fin
+
+
+def shelf_braces(plan, ztop, z0):
+    """Ties the shelf into the left inner piece along its whole width, so the camera's
+    weight (forward and down) is carried back into the clip and the fin:
+    - an apron: the clip's front lip continues down the bezel under the shelf to APRON_Z;
+    - webs under the shelf, each running front to back (the load direction) from the
+      apron's foot to the shelf's front edge, every 12 mm, leaning 45 deg about Y;
+    - a solid block above the shelf, left of the webcam, filling the corner between the
+      shelf top and the fin.
+    All of it prints standing with +X up: the webs and the apron's outer end are at 45 deg,
+    every other face is vertical in the print."""
+    xc = MONITOR_W + CAM_U + SCREW_HEAD_R + 2.0     # past here the right panel's lip swings under
+    x_end = xc - 1.0
+    yf = SHELF_FRONT
+    # under-shelf zone in (Y, Z): from the apron foot up to the shelf's flat bottom at the front
+    under = yz_extrude(ccw([(Y_IN_F, APRON_Z), (Y_IN_F, -FRONT_LIP + 0.5),
+                            (yf, -FRONT_LIP + 0.5)]), -5000, 5000)
+    zone = (plan.extrude(40.0).translate([0, 0, APRON_Z - 1]) ^ under
+            ^ box(-5000, x_end, -5000, 5000, -5000, 5000))
+    webs = None
+    xs = np.arange(MONITOR_W - SHELF_BACK_W + 6.0, x_end + BRACE_PITCH, BRACE_PITCH)
+    for k, xk in enumerate(xs):
+        # every web leans the same way (-45 deg about Y): in the +X-up print each layer of a
+        # web sits on the one below it, shifted up toward the shelf, so all of it hangs from
+        # the shelf. The opposite lean would start each web in mid-air at its bottom edge.
+        a = -45.0
+        w = Manifold.cube([BRACE_W, 1000.0, 300.0], True).rotate([0, a, 0]).translate(
+            [xk, 0, (APRON_Z - FRONT_LIP) / 2])
+        webs = w if webs is None else webs + w
+    lattice = zone ^ webs
+    # apron: the lip carried down, its outer end cut at 45 deg (prints as a 45 deg roof)
+    xa0 = MONITOR_W - SHELF_BACK_W + (FIN_F - Y_OUT_F)     # the shelf's outer edge at the lip
+    apron_xz = ccw([(xa0 + (-FRONT_LIP - APRON_Z), APRON_Z), (x_end, APRON_Z),
+                    (x_end, -FRONT_LIP + 0.5), (xa0, -FRONT_LIP + 0.5)])
+    apron = xz_extrude(apron_xz, Y_OUT_F, Y_IN_F)
+    # webs only where the apron is behind them, so every web roots on the apron and the
+    # outer end of the whole brace is one 45 deg face
+    lattice = lattice ^ xz_extrude(apron_xz)
+    # block above the shelf, left of the camera: shelf top up a 45 deg face to the fin
+    zt = ztop + 2.0
+    top_yz = ccw([(FIN_F - TOP_BRACE_H, zt - 6.0), (FIN_F + 0.01, zt - 6.0),
+                  (FIN_F + 0.01, zt + TOP_BRACE_H), (FIN_F - 0.5, zt + TOP_BRACE_H)])
+    top = (yz_extrude(top_yz, -5000, TOP_BRACE_X1)
+           ^ plan.extrude(200.0).translate([0, 0, -50]))
+    return lattice + apron + top
+
+
+# Webcam plate (2026-12-17): one solid wedge that grows straight out of the left inner piece,
+# flat on the clip's top plate and fused to the panel along its whole back edge, right up to
+# the hinge. Its top tilts down toward your eyes and its front edge is square to where you sit,
+# so lining the camera's front up with the edge sets both its aim and its yaw.
+PLATE_X0 = 520.0       # back outer corner; the outer edge runs 45 deg in plan from here
+PLATE_FRONT_T = 5.0    # thickness at the front edge (a 3/8" screw from below needs no pocket)
+PLATE_AHEAD = 23.0     # front edge, measured along the aim from the camera centre
+CABLE_CORNER = 20.0      # 45 deg slice off the plate's back corner at the hinge, for the cable
+PLATE_CABLE_BACK = 17.0  # level from this far behind the camera centre (its body's back face) to the fin
+SCREW_GRIP = 4.5       # plastic between the screw head and the top: 3/8" screw - 4.5 = 5 mm of thread
+
+
+def _plate_aim():
+    """Tilt that points the lens at your eyes, and the top's height on the pivot line.
+    The pivot line runs across the aim through (camera X, SHELF_PIVOT_Y)."""
+    f = np.array([-math.sin(SHELF_YAW), -math.cos(SHELF_YAW)])
+    cam = np.array([MONITOR_W + CAM_U, CAM_V])
+    piv = np.array([MONITOR_W + CAM_U, SHELF_PIVOT_Y])
+    d_cam = float((cam - piv) @ f)
+    d_front = d_cam + PLATE_AHEAD
+    a = 0.0
+    for _ in range(30):
+        zp = WALL + PLATE_FRONT_T + d_front * math.tan(a)
+        lens = zp - d_cam * math.tan(a) + LENS_ABOVE_SHELF
+        a = math.atan2(lens + SCREEN_CENTRE_DROP, AIM_DIST)
+    return a, zp
+
+
+PLATE_TILT, PLATE_TOP_Z = _plate_aim()
+
+
+def plate_tilt_matrix():
+    """3x4 transform that pitches by PLATE_TILT toward the aim about the pivot line at the
+    plate's top: apply it to anything built level at PLATE_TOP_Z to set it on the plate."""
+    f = np.array([-math.sin(SHELF_YAW), -math.cos(SHELF_YAW), 0.0])
+    ax = np.cross([0, 0, 1.0], f)
+    ax /= np.linalg.norm(ax)
+    K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+    R = np.eye(3) + math.sin(PLATE_TILT) * K + (1 - math.cos(PLATE_TILT)) * K @ K
+    P = np.array([MONITOR_W + CAM_U, SHELF_PIVOT_Y, PLATE_TOP_Z])
+    return np.c_[R, P - R @ P]
+
+
+def webcam_plate():
+    x0, x1 = PLATE_X0, AXIS_X
+    big = 400.0
+    # plan: back edge on the fin, outer edge at 45 deg (prints as a 45 deg roof in the +X-up
+    # print), inner edge at the hinge axis, front edge square to the aim
+    plan = (ccw([(x0, FIN_F + 0.01), (x0 + big, FIN_F + 0.01), (x0 + big + (FIN_F + big), -big),
+                 (x0 + (FIN_F + big), -big)])
+            ^ ccw([(x0 - 1, FIN_F + 0.01), (x1, FIN_F + 0.01), (x1, -big), (x0 - 1, -big)]))
+    fx, fy = -math.sin(SHELF_YAW), -math.cos(SHELF_YAW)
+    cx, cy = MONITOR_W + CAM_U, CAM_V
+    ox, oy = cx + fx * PLATE_AHEAD, cy + fy * PLATE_AHEAD
+    nx, ny = -fy, fx
+    plan = plan ^ ccw([(ox + nx * big, oy + ny * big), (ox - nx * big, oy - ny * big),
+                       (ox - nx * big - fx * big, oy - ny * big - fy * big),
+                       (ox + nx * big - fx * big, oy + ny * big - fy * big)])
+    T = plate_tilt_matrix().tolist()
+    solid = plan.extrude(200.0).translate([0, 0, WALL - 0.01])
+    above = box(-5000, 5000, -5000, 5000, PLATE_TOP_Z, PLATE_TOP_Z + 400).transform(T)
+    wedge = solid - above
+    # round screw hole, square to the tilted top; at 6.6 mm its top prints as a short bridge
+    hole = (CrossSection.circle(HOLE_D / 2, 48).translate([cx, cy]).extrude(300)
+            .translate([0, 0, PLATE_TOP_Z - 150])).transform(T)
+    # screw-head recess from below, square to the top, leaving SCREW_GRIP of plastic under the
+    # top so a 3/8" screw still reaches 5 mm into the camera. It's hidden under the plate and
+    # runs sideways through the standing print, so it's a teardrop pointing +X (45 deg roof)
+    # instead of a 16 mm bridge.
+    recess = (teardrop(cx, cy, SCREW_HEAD_R).extrude(150)
+              .translate([0, 0, PLATE_TOP_Z - SCREW_GRIP - 150])).transform(T)
+    # Behind the camera the slope would keep rising toward the panel and close up the room the
+    # USB-C plug and cable need, so from the camera body's back face to the fin the top stays
+    # level at the height it has on that line.
+    bx, by = cx - fx * PLATE_CABLE_BACK, cy - fy * PLATE_CABLE_BACK
+    d_back = (bx - cx) * fx + (by - SHELF_PIVOT_Y) * fy
+    z_cap = PLATE_TOP_Z - d_back * math.tan(PLATE_TILT)
+    behind = ccw([(bx + nx * big, by + ny * big), (bx - nx * big, by - ny * big),
+                  (bx - nx * big - fx * big, by - ny * big - fy * big),
+                  (bx + nx * big - fx * big, by + ny * big - fy * big)])
+    cable = behind.extrude(400).translate([0, 0, z_cap])
+    # Cable corner (Ryan, 2026-12-30): the back corner at the hinge is sliced off at 45 deg, so
+    # the cable runs from the camera's back past the corner and down the gap between the
+    # monitors. The cut face faces up in the +X-up print, so it needs no support.
+    cx0 = AXIS_X - CABLE_CORNER
+    corner = ccw([(cx0, FIN_F + 0.02), (AXIS_X + 1, FIN_F + 0.02), (AXIS_X + 1, FIN_F - CABLE_CORNER - 1)])
+    corner = corner.extrude(400).translate([0, 0, -100])
+    return wedge - hole - recess - cable - corner
+
+def teardrop(cx, cy, r, n=48):
+    """Circle with a 45 deg point toward +X, for holes that run sideways in a standing print."""
+    c = CrossSection.circle(r, n).translate([cx, cy])
+    k = r / math.sqrt(2)
+    tip = ccw([(cx + k, cy - k), (cx + r * math.sqrt(2), cy), (cx + k, cy + k), (cx, cy)])
+    return c + tip
 
 def outline():
     """Panel silhouette in (X, Z): the extension's outer top AND bottom corners are rounded
@@ -823,8 +965,15 @@ def pieces(parity):
     # The side extension stays one piece (330 mm tall). It prints lying on its flat outer
     # edge, diagonally across the bed, so it needs no horizontal seam: a seam there would put
     # dovetail tails sideways on the bed, and a sideways tail always starts in mid-air.
+    # The webcam plate is part of the left inner piece (Ryan, 2026-12-17: a separate shelf
+    # on a rail didn't hold).
     if parity == 0:
-        out["webcam-shelf"] = webcam_shelf()
+        # No knuckle clearance cut: at the plate's height the right piece has nothing near the
+        # hinge (check_shelf.py swings it through every angle), so the plate runs solid into the
+        # spine. Only the pin's hole stays open.
+        pin = CrossSection.circle(PIN_HOLE_D / 2, SEG).translate([AXIS_X, FIN_MID]).extrude(
+            400).translate([0, 0, -100])
+        out["inner"] = out["inner"] + (webcam_plate() - pin)
     return out
 
 
@@ -854,6 +1003,21 @@ def to_print(m, flip):
     return m.translate([-(b[0] + b[3]) / 2, -(b[1] + b[4]) / 2, -b[2]])
 
 
+STANDING = ("outer", "middle-camera", "inner")    # panels that print standing on joint tips
+STRUTS = os.environ.get("STRUTS", "1") == "1"
+
+
+def with_struts(m):
+    """Add the break-away struts (struts.py) to a standing panel in print orientation."""
+    import struts as S
+    n0 = len(m.decompose())
+    for s in S.struts_for(to_trimesh(m)):
+        m = m + to_manifold(s)
+    # a strut whose tabs miss the panel would stand loose and can tip over itself
+    assert len(m.decompose()) == n0, "a strut isn't tied to its panel"
+    return m
+
+
 def export(m, name):
     tm = to_trimesh(m.simplify(0.002))
     assert tm.is_watertight, f"{name} not watertight"
@@ -880,11 +1044,9 @@ def main():
     for side, parts in (("left", left), ("right", right)):
         for n, m in parts.items():
             name = f"{side}_{n}.stl"
-            if n == "webcam-shelf":      # prints the right way up, on its flat bottom
-                b = m.bounding_box()
-                mm = m.translate([-(b[0] + b[3]) / 2, -(b[1] + b[4]) / 2, -b[2]])
-            else:
-                mm = to_print(m, flips[side][n])
+            mm = to_print(m, flips[side][n])
+            if n in STANDING and STRUTS:
+                mm = with_struts(mm)
             report.append((name, *export(mm, name)))
     report.append(("fit_test_clip.stl", *export(to_print(fit_test(), False), "fit_test_clip.stl")))
     for name, s, note in report:

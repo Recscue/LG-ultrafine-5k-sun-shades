@@ -10,7 +10,7 @@ import build as B
 import preview as P
 
 VIEW = os.path.join(os.path.dirname(__file__), "viewer")
-COLORS = {"extension": (92, 102, 116), "extension-lower": (98, 108, 122), "outer": (98, 108, 122), "middle-camera": (92, 102, 116),
+COLORS = {"extension": (92, 102, 116), "webcam-shelf": (98, 108, 122), "outer": (98, 108, 122), "middle-camera": (92, 102, 116),
           "inner": (98, 108, 122)}
 
 
@@ -26,7 +26,7 @@ CAM_W, CAM_D, CAM_H = 98.0, 33.0, 38.0   # MX Brio, approximate (not verified)
 
 def webcam_local():
     """Stand-in MX Brio on the shelf, in the left panel's frame, centred on the hole."""
-    z0 = B.WALL + B.SHELF_LIFT + B.SHELF_T + 0.05
+    z0 = B.PLATE_TOP_Z + 0.05
     cx, cy = B.MONITOR_W + B.CAM_U, B.CAM_V
     body = trimesh.creation.box([CAM_W, CAM_D, CAM_H - 6])
     body.apply_translation([cx, cy, z0 + 6 + (CAM_H - 6) / 2])
@@ -37,10 +37,9 @@ def webcam_local():
     lens.apply_translation([cx, cy - CAM_D / 2 - 0.9, z0 + 6 + (CAM_H - 6) / 2])
     # SHELF_YAW > 0 turns the camera toward -X, which is a clockwise turn seen from above
     yaw = trimesh.transformations.rotation_matrix(-B.SHELF_YAW, [0, 0, 1], [cx, cy, 0])
-    T = np.vstack([B.tilt_matrix(B.WALL + B.SHELF_LIFT), [0, 0, 0, 1]])
     for m in (body, foot, lens):
         m.apply_transform(yaw)
-        m.apply_transform(T)
+        m.apply_transform(np.vstack([B.plate_tilt_matrix(), [0, 0, 0, 1]]))
     return [(body, (40, 42, 46)), (foot, (55, 58, 62)), (lens, (10, 10, 12))]
 
 

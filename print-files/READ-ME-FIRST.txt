@@ -25,19 +25,36 @@ Folder: step-2_full-shield
   Open ONLY the folder matching the size you picked in step 1:
       0.10mm_1-notch    0.15mm_2-notch    0.20mm_3-notch
 
-  Print its four plates:
-      plate-A_outer-and-middle.3mf         4 parts   brim 10 mm
-      plate-B_inner-and-webcam-shelf.3mf   3 parts   brim 10 mm
-                                           (the webcam shelf prints flat on its bottom)
-      plate-C_left-side-extension.3mf      1 part    no brim (it fills the bed)
-      plate-D_right-side-extension.3mf     1 part    no brim
-  Brim on A and B: those parts stand on the tips of their joints, so they need it.
+  Print its five plates:
+      plate-A_outer-pieces.3mf                       2 parts   brim 10 mm
+      plate-B_middle-pieces.3mf                      2 parts   brim 10 mm
+      plate-C_inner-pieces_left-has-webcam-shelf.3mf 2 parts   brim 10 mm
+      plate-D_left-side-extension.3mf                1 part    no brim (it fills the bed)
+      plate-E_right-side-extension.3mf               1 part    no brim
 
-  Supports: only on plates C and D, under the two rounded corners where the part
+  Plates A, B and C stand tall on the tips of their joints. Each panel now comes with
+  thin triangular STRUTS standing on the bed on both sides, tied to the panel by small
+  tabs, so the nozzle can't push the panel over partway up. Leave them on while printing.
+  Afterwards snap each strut off and trim the tab nubs flush with flush cutters.
+  The webcam shelf is now part of the left inner piece: there is no separate shelf.
+
+  Supports: only on plates D and E, under the two rounded corners where the part
   meets the bed. Paint them there, or use tree supports set to "on build plate only".
-  Plates A and B and the test plate need no supports: every face of them either sits on
-  the bed or rises from the part at 45 degrees or steeper. Slicing plate A with auto
-  supports on is a quick way to confirm it adds none.
+  Plates A, B and C and the test plate need no supports: every face either sits on the
+  bed or rises at 45 degrees or steeper. Slicing them with auto supports on is a quick
+  way to confirm it adds none.
+
+  ALREADY PRINTED THE OLD OUTER AND MIDDLE PIECES OK? Then only plate C needs printing.
+
+
+STEP 3: REPRINT (2026-12-30)
+Folder: step-3_reprint-2026-12-30_0.10mm
+  Three pieces shifted on the first print and need printing again, in the 0.10 mm fit:
+      plate-1_both-inner-pieces_left-has-webcam-plate.3mf   2 parts   brim 10 mm
+      plate-2_right-middle-piece.3mf                        1 part    brim 10 mm
+  No supports. Every panel has thin break-away struts on both sides: leave them on while
+  printing, then snap them off and trim the tab nubs flush.
+  The webcam plate is now part of the left inner piece (no separate shelf to print).
 
 
 SHIPPING TO RYAN

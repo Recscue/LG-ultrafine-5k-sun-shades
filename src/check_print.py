@@ -36,20 +36,31 @@ def support_patches(m):
     return sorted(out, reverse=True)
 
 
+def _manifold(m):
+    """Exact slicer. trimesh's section stitcher drops loops where a break-away strut tab
+    joins a panel (2026-12-17: whole struts vanished from single layers), so layers are
+    sliced with manifold3d instead. Same flags as before on the known-bad files."""
+    from manifold3d import Manifold, Mesh
+    t = m.copy()
+    t.merge_vertices()
+    return Manifold(Mesh(vert_properties=np.asarray(t.vertices, np.float32),
+                         tri_verts=np.asarray(t.faces, np.uint32)))
+
+
 def layer(m, z):
-    s = m.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
-    if s is None:
-        return None
-    p, _ = s.to_planar(to_2D=np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -z], [0, 0, 0, 1]]))
-    polys = [Polygon(x) for x in p.polygons_full if x.area > 0.05]
-    return unary_union(polys).buffer(0) if polys else None
+    polys = [Polygon(p).buffer(0) for p in m.slice(z).to_polygons() if len(p) > 2]
+    out = None
+    for s in polys:           # loops nest even-odd: holes cancel their outlines
+        out = s if out is None else out.symmetric_difference(s)
+    return out.buffer(0) if out is not None and out.area > 0.05 else None
 
 
-def layer_scan(m):
-    z0 = m.bounds[0][2]
+def layer_scan(tm):
+    m = _manifold(tm)
+    z0 = tm.bounds[0][2]
     prev = layer(m, z0 + STEP / 2)
     hits = []
-    for z in np.arange(z0 + 1.5 * STEP, m.bounds[1][2], STEP):
+    for z in np.arange(z0 + 1.5 * STEP, tm.bounds[1][2], STEP):
         cur = layer(m, z)
         if cur is None or prev is None:
             prev = cur

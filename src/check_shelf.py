@@ -1,14 +1,19 @@
-"""Webcam shelf on its rail: slides on from the -X side without hitting anything, stops at
-the rail's tapered end, and can't move up, forward or down once it's on."""
+"""Webcam shelf, now part of the left inner piece: swing the right inner piece about the
+hinge from flat to PHI_MAX between the monitors, both ways, and report any overlap with
+the left inner piece (shelf included). Overlap at every angle should be ~0."""
+import numpy as np
+
 import build as B
 
-P = B.pieces(0)
-sh, inn = P["webcam-shelf"], P["inner"]
-free = max((sh.translate([-d, 0, 0]) ^ inn).volume() for d in range(0, 200, 2)) < 1e-3
-stop = (sh.translate([0.5, 0, 0]) ^ inn).volume()
-print("slides on from the -X side:", free)
-print("at rest overlap mm3:", round((sh ^ inn).volume(), 3), " pushed 0.5 mm further:", round(stop, 2))
-print("moved 1 mm up / forward / down, overlap mm3:",
-      round((sh.translate([0, 0, 1]) ^ inn).volume(), 1),
-      round((sh.translate([0, -1, 0]) ^ inn).volume(), 1),
-      round((sh.translate([0, 0, -1]) ^ inn).volume(), 1))
+left = B.pieces(0)["inner"]
+right = B.mirror_right(B.pieces(1)["inner"])
+ax, ay = B.AXIS_X, B.FIN_MID
+worst = []
+for sgn in (1, -1):
+    for phi in np.linspace(0, B.PHI_MAX, 11):
+        r = right.translate([-ax, -ay, 0]).rotate([0, 0, sgn * phi]).translate([ax, ay, 0])
+        v = (r ^ left).volume()
+        worst.append((v, sgn * phi))
+bad = [(round(v, 2), round(p, 1)) for v, p in worst if v > 0.05]
+print("shelf piece is one body:", len(left.decompose()) == 1)
+print("overlap with the right inner piece, by angle (mm3, deg):", bad or "none at any angle")

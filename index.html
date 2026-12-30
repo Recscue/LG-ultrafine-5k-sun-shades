@@ -12,8 +12,8 @@
   canvas { display: block; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
-               "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/" } }
+{ "imports": { "three": "./vendor/three/build/three.module.js",
+               "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -24,11 +24,7 @@
   <button data-view="seam">Seam close-up</button>
   <button data-view="seamBack">Seam from behind</button>
   <button data-view="exploded">Exploded</button>
-  <button data-view="plateA">Plate A</button>
-  <button data-view="plateB">Plate B</button>
-  <button data-view="plateC">Plate C</button>
-  <button data-view="plateD">Plate D</button>
-  <button data-view="plateT">Test plate</button>
+  <button data-view="reprint">Reprint plates (3 pieces)</button>
   <button id="monitors" class="on">Monitors</button>
 </div>
 <div id="note">Drag to orbit, scroll to zoom, right-drag to pan. Units are mm.</div>
@@ -68,17 +64,24 @@ const views = {
 };
 views.exploded = [T(0, -3300, 1100), T(0, 60, 40)];
 // print plates (plates.glb): plate i spans x = i*400 .. i*400+256 on a 256 mm bed
-const plateView = (i, z) => [T(i * 400 + 128 - 170, -260, z + 230), T(i * 400 + 128, 128, z * 0.35)];
-views.plateA = plateView(0, 235);
-views.plateB = plateView(1, 220);
-views.plateC = plateView(2, 205);
-views.plateD = plateView(3, 205);
-views.plateT = [T(4 * 400 + 128 - 70, -40, 150), T(4 * 400 + 128, 128, 10)];
+const plateView = (i, z) => [T(i * 400 + 128 - 270, -350, z + 350), T(i * 400 + 128, 128, z * 0.35)];
+views.plateA = plateView(0, 245);
+views.plateB = plateView(1, 245);
+views.plateC = plateView(2, 225);
+views.plateR = plateView(3, 245);
+views.plateD = plateView(4, 205);
+views.plateE = plateView(5, 205);
+views.plateT = [T(6 * 400 + 128 - 70, -40, 150), T(6 * 400 + 128, 128, 10)];
+// both reprint beds side by side: plate C (inner pieces) at i=2, the right middle piece at i=3
+views.reprint = [T(2 * 400 + 328 - 380, -620, 640), T(2 * 400 + 328, 128, 80)];
 const plateNotes = {
-  plateA: 'Plate A: both outer and both middle pieces, standing as the files open. 256 x 256 mm bed.',
-  plateB: 'Plate B: both inner pieces standing on their seam end, and the webcam shelf flat on its bottom. 256 x 256 mm bed.',
-  plateC: 'Plate C: left side extension, one piece, diagonal, standing on its flat outer edge. 256 x 256 mm bed.',
-  plateD: 'Plate D: right side extension, one piece, diagonal, standing on its flat outer edge. 256 x 256 mm bed.',
+  reprint: 'Reprint, 0.10 mm fit: plate 1 (left) holds both inner pieces, the left one with the webcam plate; plate 2 (right) holds the right monitor\'s middle piece. Each bed is 256 x 256 mm.',
+  plateA: 'Plate A: both outer pieces, standing, each braced by break-away struts. 256 x 256 mm bed.',
+  plateB: 'Plate B: both middle pieces, standing, each braced by break-away struts. 256 x 256 mm bed.',
+  plateC: 'Plate C: both inner pieces, standing, each braced by break-away struts. The left one carries the webcam shelf. 256 x 256 mm bed.',
+  plateD: 'Plate D: left side extension, one piece, diagonal, standing on its flat outer edge. 256 x 256 mm bed.',
+  plateR: 'Reprint plate: only the right monitor\'s middle piece, standing, braced by break-away struts. 256 x 256 mm bed.',
+  plateE: 'Plate E: right side extension, one piece, diagonal, standing on its flat outer edge. 256 x 256 mm bed.',
   plateT: 'Test plate: the fixed seam piece and the three fit pieces, standing like the real parts. 256 x 256 mm bed.',
 };
 let monitorsOn = true, assemblyRoot = null, platesRoot = null;
@@ -89,7 +92,15 @@ function go(v) {
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   const plate = v in plateNotes;
   if (assemblyRoot) assemblyRoot.visible = !plate;
-  if (platesRoot) platesRoot.visible = plate;
+  if (platesRoot) {
+    platesRoot.visible = plate;
+    // only the chosen plate: view letters follow the 3MF files, plates.glb keeps its own tags
+    const tags = { plateA: ['A'], plateB: ['E'], plateC: ['B'], plateD: ['C'], plateE: ['D'], plateR: ['R'], plateT: ['T'], reprint: ['B', 'R'] }[v];
+    platesRoot.traverse(o => {
+      const m = o.name && o.name.match(/^(?:bed|part)_([A-Z])(?:_|$)/);
+      if (m) o.visible = !!tags && tags.includes(m[1]);
+    });
+  }
   noteEl.textContent = plate ? plateNotes[v] : noteDefault;
   setExploded(v === 'exploded');
 }
@@ -105,6 +116,7 @@ new GLTFLoader().load('plates.glb?v=' + Date.now(), gltf => {
   const cur = document.querySelector('[data-view].on');
   platesRoot.visible = !!cur && cur.dataset.view in plateNotes;
   scene.add(platesRoot);
+  if (cur && cur.dataset.view in plateNotes) go(cur.dataset.view);
 });
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
 
